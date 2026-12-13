@@ -12,6 +12,5 @@ echo "Creating docker network..."
 docker network inspect hyvor-network >/dev/null 2>&1 || docker network create hyvor-network
 
 # Create data directories for shared services
-# (component databases are created by ./run, buckets by the components)
 echo "Creating data directories..."
 mkdir -p data/pgsql data/mailpit data/seaweed data/mercure data/mercure-config

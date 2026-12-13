@@ -67,6 +67,6 @@ ensure_database() {
       docker exec hyvor-service-pgsql psql -U postgres -v ON_ERROR_STOP=1 -qc "CREATE USER $name" ||
       die "Could not create Postgres user $name. Is ./services running?"
     docker exec hyvor-service-pgsql psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$name'" | grep -q 1 ||
-      docker exec hyvor-service-pgsql psql -U postgres -v ON_ERROR_STOP=1 -qc "CREATE DATABASE $name; GRANT ALL PRIVILEGES ON DATABASE $name TO $name"
+      docker exec hyvor-service-pgsql psql -U postgres -v ON_ERROR_STOP=1 -qc "CREATE DATABASE $name" -c "GRANT ALL PRIVILEGES ON DATABASE $name TO $name"
   done
 }
