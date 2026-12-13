@@ -5,3 +5,18 @@
 meta/compose/traefik/*.pem
 /data
 /tmp
+
+# Components are separate git repos, cloned by ./run. Not tracked here.
+/agora
+/blogs
+/core
+/design
+/fortguard
+/internal
+/post
+/reader
+/relay
+/talk
+
+# Git worktrees of components, managed by ./wk
+/worktrees

@@ -1,100 +1,92 @@
 #!/bin/bash
 
-# Usage: ./run <component>
-# Example: ./run core
+# Usage: ./run <component> [worktree] [--profile <name>] [--e2e]
+# Examples:
+#   ./run core
+#   ./run post post2     (needs a worktree created with: ./wk add post post2)
 
 set -e
 
-component=$1
+source "$(dirname "$0")/meta/sh/lib.sh"
 
-if [ -z "$component" ]; then
-  echo "Component name is required. Usage: ./run <component>"
-  exit 1
+component=""
+worktree=""
+profile="dev"
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --profile) profile=$2; shift ;;
+    --profile=*) profile=${1#*=} ;;
+    --e2e) profile="e2e" ;;
+    --*) die "Unknown option $1" ;;
+    *)
+      if [ -z "$component" ]; then component=$1
+      elif [ -z "$worktree" ]; then worktree=$1
+      else die "Too many arguments. Usage: ./run <component> [worktree]"
+      fi
+      ;;
+  esac
+  shift
+done
+
+[ -n "$component" ] || die "Component name is required. Usage: ./run <component> [worktree]"
+require_component "$component"
+
+################ SOURCE ################
+
+# the component and the libraries it mounts (../internal) must exist locally
+ensure_repo "$component"
+ensure_repo internal
+ensure_repo design
+
+if [ -n "$worktree" ]; then
+  check_worktree_name "$component" "$worktree"
+  dir=$(worktree_dir "$worktree")
+  if [ ! -d "$dir" ]; then
+    die "Worktree '$worktree' does not exist. Create it with: ./wk add $component $worktree"
+  fi
+  instance=$worktree
+else
+  dir="$DEV_DIR/$component"
+  instance=$component
 fi
 
-if [ ! -d "$component" ]; then
-  echo "Component $component does not exist."
-  exit 1
+################ INSTANCE ################
+
+# Unique per running instance (main checkout or worktree), see README.md
+if [ "$instance" = "core" ]; then
+  host="hyvor.localhost"
+  internal_host="hyvor.internal"
+else
+  host="$instance.hyvor.localhost"
+  internal_host="$instance.hyvor.internal"
 fi
 
-################ HELPERS ################
-
-
-has_option() {
-    local option=$1
-    shift
-    for var in "$@"
-    do
-        if [ "$var" = "$option" ]; then
-        return 0
-        fi
-    done
-    
-    return 1
-}
-
+export COMPONENT_INSTANCE="$instance"
+export COMPONENT_HOST="$host"
+export COMPONENT_INTERNAL_HOST="$internal_host"
+export COMPONENT_DB="hyvor_$(echo "$instance" | tr 'A-Z-' 'a-z_')"
+export COMPOSE_PROJECT_NAME="$instance"
+# absolute path of this repository, for mounting ../internal from worktrees
+export HYVOR_DEV_DIR="$DEV_DIR"
 
 ################ CLEANUP ################
 
 cleanup() {
   echo "Cleaning up"
-  # kil all child processes
-  pkill -P $$  --signal 9
-  rm -rf $component/backend/packages/internal
-  rm -rf $component/frontend/src/design
+  # kill all child processes
+  pkill -P $$ --signal 9 2>/dev/null || true
 }
 
 trap cleanup EXIT
 
-################ DESIGN SYSTEM ################
+################ DATABASE ################
 
-# if it has --design option
-if has_option "--design" "$@"
-then
-    echo "Watching and syncing design system"
-    cd design || exit
-    npm run package:watch &
-    cd ..
-
-    rsync -avz design/dist design/package.json $component/frontend/src/design
-
-    # Watch internal library for changes
-    if command -v fswatch >/dev/null 2>&1
-    then
-        echo "Using fswatch to sync design system"
-        fswatch -o design/dist --latency 1 | xargs -I{} rsync -avz design/dist design/package.json $component/frontend/src/design > /dev/null &
-    else
-        echo "NOTICE: fswatch is not available. Please install fswatch to watch & sync design system"
-    fi
-fi
-
+echo "Ensuring database $COMPONENT_DB"
+ensure_database "$COMPONENT_DB"
 
 ################ DOCKER COMPOSE ################
 
-# Run compose
-
-get_profile() {
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --profile) # --profile <name>
-        echo "$2"
-        return
-        ;;
-      --profile=*) # --profile=<name>
-        echo "${1#*=}"
-        return
-        ;;
-    esac
-    shift
-  done
-
-  # Default if no profile provided
-  echo "dev"
-}
-
-cd $component
-PROFILE=$(get_profile "$@")
-echo "Running $component with profile $PROFILE"
-docker compose --profile "$PROFILE" up --build
-
-cleanup
+cd "$dir"
+echo "Running $instance ($COMPONENT_HOST) with profile $profile"
+docker compose --profile "$profile" up --build
