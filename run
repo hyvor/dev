@@ -66,6 +66,8 @@ export COMPONENT_INSTANCE="$instance"
 export COMPONENT_HOST="$host"
 export COMPONENT_INTERNAL_HOST="$internal_host"
 export COMPONENT_DB="hyvor_$(echo "$instance" | tr 'A-Z-' 'a-z_')"
+# core's main instance has always used the database "hyvor"
+[ "$instance" = "core" ] && COMPONENT_DB="hyvor"
 export COMPOSE_PROJECT_NAME="$instance"
 # absolute path of this repository, for mounting ../internal from worktrees
 export HYVOR_DEV_DIR="$DEV_DIR"
