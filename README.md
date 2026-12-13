@@ -1,6 +1,6 @@
 ## HYVOR DEVELOPMENT
 
-This is the starting point of developing HYVOR products. It contains the other repositories as submodules.
+This is the starting point of developing HYVOR products. This repository contains the scripts and shared services to run them together. The components are separate git repositories that are cloned into this directory (and ignored by this repository) when you first run them.
 
 | Repository   | Description                             | Open-source? |
 | ------------ | --------------------------------------- | ------------ |
@@ -37,15 +37,10 @@ All below commands are to be run in this directory.
 Clone this repository:
 
 ```shell
-# Option 1: Clone the repository with submodules
-# IMPORTANT: THIS REQUIRES ACCCESS TO PRIVATE REPOSITORIES (HYVOR EMPLOYEES ONLY)
-git clone --recurse-submodules https://github.com/hyvor/dev .
-
-# Option 2: Clone the repository without submodules
-# and then update open-source submodules (ex: relay) manually
 git clone https://github.com/hyvor/dev .
-git submodule update --init relay
 ```
+
+It contains no components. `./run <component>` clones `hyvor/<component>` (and the `internal` and `design` libraries) the first time you run it. Private repositories need access to the HYVOR organization (HYVOR employees only).
 
 ### Step 2: Init
 
@@ -59,7 +54,7 @@ This command:
 
 -   Generates SSL certificates for the development server using `mkcert`.
 -   Creates the docker network `hyvor-network`.
--   Creates data directories for databases and Minio (S3).
+-   Creates data directories for the shared services.
 
 ### Step 3: Run
 
@@ -106,6 +101,8 @@ The following services can be started optionally by running `./services --monito
 
 #### 3.2: Start one or more components
 
+Supported components: `core`, `talk`, `blogs`, `post`, `relay`, `internal`.
+
 To run a specific component, run:
 
 ```shell
@@ -118,22 +115,50 @@ If you want to run another component, you can run it like this in a new terminal
 ./run talk
 ```
 
+If the component is not available locally, it is cloned first. The database `hyvor_<component>` (plus `_testing` and `_e2e`) is created if it does not exist.
+
 Then visit the component URL in your browser:
 
 -   [https://hyvor.localhost](https://hyvor.localhost)
 -   [https://talk.hyvor.localhost](https://talk.hyvor.localhost)
 -   ...
 
-The `./run` script supports a couple of options:
+Options:
 
 ```shell
-# sync the design system files to the component (frontend/src/design)
-# useful for developing the design system
-./run core --design
-
-# run E2E profile (the component must be configured for a E2E profile in compose.yaml)
+# run another compose profile (default: dev), ex: E2E
 ./run core --e2e
+./run core --profile e2e
 ```
+
+### Worktrees
+
+To work on multiple branches of a component at the same time, use git worktrees. Each worktree runs as its own instance, in parallel with the main one.
+
+```shell
+./wk add post post2          # create worktrees/post2 (new branch post2, or an existing one with ./wk add post post2 <branch>)
+./run post post2             # https://post2.hyvor.localhost
+```
+
+```shell
+./wk list post               # worktrees of post
+./wk remove post post2       # remove one (refused if it has uncommitted changes)
+./wk clean post              # remove all, with confirmation (refused if any has uncommitted changes)
+```
+
+-   The worktree name must start with the component name (`post2`, `post-new-editor`) and may only contain `a-z`, `0-9` and `-`.
+-   `./run` exports these variables to the component's `compose.yaml`:
+
+    | Variable                  | `./run post`           | `./run post post2`      |
+    | ------------------------- | ---------------------- | ----------------------- |
+    | `COMPONENT_INSTANCE`      | `post`                 | `post2`                 |
+    | `COMPONENT_HOST`          | `post.hyvor.localhost` | `post2.hyvor.localhost` |
+    | `COMPONENT_INTERNAL_HOST` | `post.hyvor.internal`  | `post2.hyvor.internal`  |
+    | `COMPONENT_DB`            | `hyvor_post`           | `hyvor_post2`           |
+
+    It also sets `COMPOSE_PROJECT_NAME` to the instance and `HYVOR_DEV_DIR` to the absolute path of this directory (use `${HYVOR_DEV_DIR}/internal` to mount `internal` from worktrees).
+-   Components must use these variables for container names, Traefik routers, hosts, network aliases and database names. See [COMPONENT_CHANGES.md](COMPONENT_CHANGES.md) for the changes each component needs.
+-   Services (Traefik, Postgres, Mailpit, SeaweedFS, Mercure) are shared by all instances.
 
 ### Stop
 
@@ -159,9 +184,10 @@ To stop a specific component, run `CTRL+C` in the terminal where you ran the `./
 
 ### Adding a new component
 
-1. `git submodule add <repository-url> <component-name>`
-2. Update `$components` in `./init`
-3. Add database name (`hyvor_<component>`) to `./meta/compose/pgsql/init.sh`
+1. Create the repository `hyvor/<component>`, with a `compose.yaml` that follows [COMPONENT_CHANGES.md](COMPONENT_CHANGES.md) (a `dev` profile, the `hyvor-network` network, `COMPONENT_*` variables).
+2. Add it to `COMPONENTS` in `meta/sh/lib.sh`.
+3. Add the directory to `.gitignore`.
+4. Add it to the table above.
 
 ### PHPStorm Setup
 

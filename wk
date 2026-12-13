@@ -1,0 +1,87 @@
+#!/bin/bash
+
+# Manage git worktrees of components. Worktrees live in ./worktrees/<worktree>
+#
+#   ./wk add <component> <worktree> [branch]
+#   ./wk list <component>
+#   ./wk remove <component> <worktree>
+#   ./wk clean <component>
+
+set -e
+
+source "$(dirname "$0")/meta/sh/lib.sh"
+
+usage() {
+  echo "Usage:"
+  echo "  ./wk add <component> <worktree> [branch]"
+  echo "  ./wk list <component>"
+  echo "  ./wk remove <component> <worktree>"
+  echo "  ./wk clean <component>"
+  exit 1
+}
+
+has_changes() {
+  [ -n "$(git -C "$1" status --porcelain)" ]
+}
+
+command=$1
+component=$2
+[ -n "$command" ] && [ -n "$component" ] || usage
+require_component "$component"
+
+case "$command" in
+  add)
+    worktree=$3
+    branch=${4:-$worktree}
+    [ -n "$worktree" ] || usage
+    check_worktree_name "$component" "$worktree"
+    ensure_repo "$component"
+    dir=$(worktree_dir "$worktree")
+    [ ! -e "$dir" ] || die "$dir already exists"
+    mkdir -p "$WORKTREES_DIR"
+    if git -C "$DEV_DIR/$component" show-ref --verify --quiet "refs/heads/$branch"; then
+      git -C "$DEV_DIR/$component" worktree add "$dir" "$branch"
+    else
+      git -C "$DEV_DIR/$component" worktree add -b "$branch" "$dir"
+    fi
+    echo "Created worktree. Run it with: ./run $component $worktree"
+    ;;
+
+  list)
+    for worktree in $(list_worktrees "$component"); do
+      dir=$(worktree_dir "$worktree")
+      echo "$worktree  ($(git -C "$dir" rev-parse --abbrev-ref HEAD))  https://$worktree.hyvor.localhost"
+    done
+    ;;
+
+  remove)
+    worktree=$3
+    [ -n "$worktree" ] || usage
+    check_worktree_name "$component" "$worktree"
+    dir=$(worktree_dir "$worktree")
+    [ -d "$dir" ] || die "Worktree '$worktree' does not exist"
+    # git refuses to remove a worktree with uncommitted changes (no --force here)
+    git -C "$DEV_DIR/$component" worktree remove "$dir"
+    echo "Removed $worktree. Its database (hyvor_${worktree//-/_}) is kept."
+    ;;
+
+  clean)
+    worktrees=$(list_worktrees "$component")
+    [ -n "$worktrees" ] || { echo "No worktrees for $component"; exit 0; }
+    for worktree in $worktrees; do
+      if has_changes "$(worktree_dir "$worktree")"; then
+        die "$worktree has uncommitted changes. Commit or stash them first. Nothing was removed."
+      fi
+    done
+    echo "This will remove the following worktrees:"
+    echo "$worktrees" | sed 's/^/  - /'
+    read -r -p "Continue? [y/N] " answer
+    [ "$answer" = "y" ] || [ "$answer" = "Y" ] || { echo "Aborted"; exit 1; }
+    for worktree in $worktrees; do
+      git -C "$DEV_DIR/$component" worktree remove "$(worktree_dir "$worktree")"
+      echo "Removed $worktree"
+    done
+    ;;
+
+  *) usage ;;
+esac
